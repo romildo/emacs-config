@@ -2,8 +2,10 @@
 
 ;;; Commentary:
 
-;; Emacs 27 introduced early-init.el, which is run before init.el, before
-;; package and UI initialization happens.
+;; Emacs 27 introduced early-init.el, which is run:
+;; - before init.el,
+;; - before package initialization, and
+;; - before UI initialization
 
 ;;; Code:
 
@@ -15,12 +17,13 @@
 ;; Temporarily reduce garbage collection during startup
 (defconst jrm/initial-gc-cons-threshold gc-cons-threshold
   "Initial value of `gc-cons-threshold' at start-up time.")
+(setq garbage-collection-messages t) ; tell me when garbage collecting
 (setq gc-cons-threshold most-positive-fixnum)
-(setq gc-cons-percentage 0.6)
+(setq gc-cons-percentage 0.5)
 (add-hook 'emacs-startup-hook
           (lambda ()
             ;; (setq gc-cons-threshold jrm/initial-gc-cons-threshold)
-            (setq gc-cons-threshold (* 16 1024 1024)) ; 16mb
+            (setq gc-cons-threshold (* 32 1024 1024)) ; 32MiB of RAM (default is 800000 = 0.76MiB)
             ))
 
 ;; Frame sizes can increase/decrease by one pixel
@@ -29,11 +32,13 @@
 ;; Do not resize the frame at this early stage.
 (setq frame-inhibit-implied-resize t)
 
-;; Initial and default frame size
+;; Initial and default frame size and font
 (mapc (lambda (var)
-        (add-to-list var '(width . 100))
+        (add-to-list var '(width . 90))
         (add-to-list var '(height . 32)))
       '(default-frame-alist initial-frame-alist))
+(add-to-list 'initial-frame-alist '(font . "Monospace-12"))
+(set-face-attribute 'default nil :family "Monospace 12")
 
 ;; Disable some GUI elements
 (menu-bar-mode 0)

@@ -1,10 +1,10 @@
 ;;; init.el --- Personal emacs initialization -*- lexical-binding: t -*-
 
-;; Copyright (c) 2019-2023  José Romildo Malaquias <malaquias@gmail.com>
+;; Copyright (c) 2019-2026  José Romildo Malaquias <malaquias@gmail.com>
 
 ;; Author: José Romildo Malaquias <malaquias@gmail.com>
-;; Version: 0.1.1
-;; Package-Requires: ((emacs "28.1"))
+;; Version: 0.1.3
+;; Package-Requires: ((emacs "30.1"))
 
 ;;; Commentary:
 
@@ -12,77 +12,77 @@
 
 ;;;; See https://github.com/a13/emacs.d for ideas
 
-(when (< emacs-major-version 27)
+(when (< emacs-major-version 30)
   (message "Your Emacs is old, and some functionality in this config will be disabled.")
   (message "Please upgrade if possible."))
 
-(message "load-path: %s" load-path)
+;; (message "load-path: %s" load-path)
 
 (dolist (subdir '("lisp" "lib"))
   (let ((dir (expand-file-name subdir user-emacs-directory)))
     (when (file-directory-p dir)
       (add-to-list 'load-path dir))))
 
-;; ----------------------------------------------------------------------
-;; Benchamarking initialization
-;; ----------------------------------------------------------------------
 
-;; (defun jrm/time-subtract-millis (b a)
-;;   "Ellapsed time between B and A in milliseconds."
-;;   (* 1000.0 (float-time (time-subtract b a))))
+;;; ==========================================================
+;;; Benchmarking initialization (require + load)
+;;; ==========================================================
 
-;; (defvar jrm/require-times nil
-;;   "A list of (FEATURE . LOAD-DURATION).
-;; LOAD-DURATION is the time taken in milliseconds to load FEATURE.")
+(defvar jrm/profile-startup t
+  "When non-nil, collect startup load times and enable verbose use-package reports.")
 
-;; (defadvice require (around jrm/build-require-times (feature &optional filename noerror) activate)
-;;   "Note in `jrm/require-times' the time taken to require each feature."
-;;   (let* ((already-loaded (memq feature features))
-;;          (require-start-time (and (not already-loaded) (current-time))))
-;;     (prog1
-;;         ad-do-it
-;;       (when (and (not already-loaded) (memq feature features))
-;;         (let ((time (jrm/time-subtract-millis (current-time) require-start-time)))
-;;           (add-to-list 'jrm/require-times (cons feature time) t))))))
+(when jrm/profile-startup
+  ;; Activate benchmark-init immediately if already installed
+  (if (require 'benchmark-init nil 'noerror)
+      (progn
+        (message "benchmark-init loaded")
+        ;;(benchmark-init/activate) ; not needed
+        (add-hook 'after-init-hook
+                  (lambda ()
+                    (benchmark-init/deactivate)
+                    ;; (benchmark-init/show-durations-tabulated)
+                    ;; (benchmark-init/show-durations-tree)
+                    )
+                  95))
+    (message "Startup profiling requested, but benchmark-init is unavailable")))
 
-;;;;;;;;;;
-
-
-(if (require 'benchmark-init nil 'noerror)
-    (progn
-      (message "benchmark-init loaded")
-      (benchmark-init/activate)
-      (add-hook 'after-init-hook (lambda ()
-                                   ;; (benchmark-init/show-durations-tabulated)
-                                   ;; (benchmark-init/show-durations-tree)
-                                   (benchmark-init/deactivate)
-                                   )))
-  (message "benchmark-init not loaded yet"))
-
-
-;;----------------------------------------------------------------------------
-;; Packages
-;;----------------------------------------------------------------------------
+;;; ==========================================================
+;;; Package system
+;;; ==========================================================
 
 (require 'package)
 
-(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
-(add-to-list 'package-archives '("user42" . "https://download.tuxfamily.org/user42/elpa/packages/") t)
+;; Add custom repositories to `package-archives` without overwriting defaults.
+;; Using `add-to-list` ensures the default GNU ELPA (and others) remain in the list.
+;; The order of addition determines priority: last added goes first in the list.
+(dolist (archive
+         '(
+           ;; ("user42" . "https://download.tuxfamily.org/user42/elpa/packages/")
+           ("melpa"  . "https://melpa.org/packages/")))
+  (add-to-list 'package-archives archive))
 
-;; Loading Emacs Lisp packages, and activating them is needed only if
-;; package-enable-at-startup is disabled in early-init
-;; (package-initialize)
-;; (package-initialize 'no-activate) ; ?????
-
+;; Settings for the package menu
 (setq package-name-column-width 36)
-
 (add-hook 'package-menu-mode-hook #'hl-line-mode)
+(global-set-key (kbd "C-c p") 'list-packages) ; display a list of packages
 
-(global-set-key [(control c) ?p] 'list-packages) ; display a list of packages
+;;; ==========================================================
+;;; Use-package
+;;; ==========================================================
 
 (eval-when-compile
-  (require 'use-package))
-(setq use-package-verbose t)
+  (require 'use-package)) ;; macros disponíveis para byte-compilation
+
+(setq use-package-verbose jrm/profile-startup
+      use-package-minimum-reported-time 0.005 ; defautl is 0.1
+      use-package-enable-imenu-support t)
+
+;;----------------------------------------------------------------------------
+
+(use-package benchmark-init
+  ;; Ensure it is available for future profiling runs.
+  :ensure t
+  :defer t)
 
 (use-package auto-package-update
   ;; Automatically update Emacs packages at startup
@@ -103,14 +103,6 @@
 
 ;;----------------------------------------------------------------------------
 
-(use-package benchmark-init
-  ;; Benchmark emacs initialization
-  :ensure
-  ;; :demand
-  ;; :disabled
-  ;; :hook (after-init . benchmark-init/deactivate)
-  )
-
 (use-package async
   :ensure
   :config
@@ -123,7 +115,6 @@
 
 (use-package delight
   ;; Enables customisation of mode names displayed in the mode line
-  ;;:disabled
   :ensure
   ;; :defer
   :config
@@ -153,14 +144,20 @@
   )
 
 
+;;;----------------------------------------------------------------------------
+
 ;; my own custom key map which later is bound to my own minor mode
 (defvar my/mode-map (make-keymap)
   "A keymap for custom bindings.")
 
+(define-minor-mode my/global-mode
+  "A mode that activates custom's bindings."
+  t nil my/mode-map
+  :global t)
 
-;;----------------------------------------------------------------------------
-;; Some basic preferences
-;;----------------------------------------------------------------------------
+;;;----------------------------------------------------------------------------
+;;; Some basic preferences
+;;;----------------------------------------------------------------------------
 
 (use-package emacs
   ;; These were defined in C code, so use a pseudo-package to set them
@@ -309,7 +306,6 @@
 
 (use-package hl-line
   ;; Toggle line highlighting in all buffers
-  :disabled
   :config
   (global-hl-line-mode 1))
 
@@ -327,7 +323,7 @@
   :hook (after-init . recentf-mode)
   :custom
   (recentf-max-menu-items 25)
-  (recentf-max-saved-items 512)
+  (recentf-max-saved-items 1024)
   )
 
 (use-package saveplace
@@ -421,10 +417,21 @@
   ;;(desktop-save-mode 1)
   )
 
-(use-package "window"
+(use-package window
   :custom
-  (split-height-threshold 160 "minimum height for splitting windows sensibly")
-  (split-width-threshold 80 "minimum width for splitting windows sensibly")
+  (split-height-threshold 15 "minimum height for splitting windows sensibly") ; default: 80
+  (split-width-threshold 30 "minimum width for splitting windows sensibly") ; default: 160
+  :config
+  ;; https://www.reddit.com/r/emacs/comments/xsfgni/make_emacs_always_have_two_vertical_windows/
+  (defun my/split-window-sensibly (org-fun command &optional window)
+    "Advice for `split-window-sensibly' to prioritize horizontal."
+    (let ((window (or window (selected-window))))
+      ;; if horizontal-splittable, do it, otherwise fall back to default behavior
+      (if (window-splittable-p window t)
+          (with-selected-window window
+            (split-window-right))
+        (funcall org-fun window))))
+  (advice-add #'split-window-sensibly :around #'my/split-window-sensibly)
   )
 
 (use-package re-builder
@@ -442,6 +449,16 @@
   (window-divider-default-places t))
 
 ;;; ---------------------------------------------------------------------------
+
+(use-package selected-window-accent-mode
+  ;; Visually distinguish the currently selected window
+  :ensure
+  :disabled
+  :config (selected-window-accent-mode 1)
+  :custom
+  (selected-window-accent-fringe-thickness 10)
+  (selected-window-accent-custom-color nil)
+  (selected-window-accent-mode-style 'subtle))
 
 (use-package goto-last-point
   ;; Record and jump to the last point in the buffer
@@ -602,7 +619,7 @@ modified."
   :ensure
   :bind (([(control c) ?o ?t] . terminal-here-launch)
          ([(control c) ?o ?p] . terminal-here-project-launch))
-  :config
+  :init
   (defun my/gsettings-get (schema key)
     (when (executable-find "gsettings")
       (let ((value (shell-command-to-string (concat "gsettings get " schema " " key))))
@@ -614,7 +631,8 @@ modified."
    (cond
     ((terminal-here--pick-linux-default))
     ((let ((term (my/gsettings-get "org.gnome.desktop.default-applications.terminal" "exec")))
-       (and term (list term))))
+       (and term (executable-find term) (list term))))
+    ((executable-find "foot") (list "foot"))
     ((executable-find "terminology") (list "terminology"))
     ((executable-find "qterminal") 'qterminal)
     ((executable-find "x-terminal-emulator") 'x-terminal-emulator)
@@ -652,7 +670,6 @@ modified."
   :ensure
   :config
   (global-evil-search-highlight-persist t))
-
 
 ;; http://emacsredux.com/blog/2013/03/27/copy-filename-to-the-clipboard/
 (defun copy-file-name-to-clipboard ()
@@ -708,6 +725,8 @@ modified."
 
   :ensure tty-format ; available on "user42" ELPA archive (not working?)
   ;; :load-path "lib"
+  
+  :disabled
 
   :config
   ;; M-x display-ansi-colors to explicitly decode ANSI color escape sequences
@@ -1004,7 +1023,8 @@ See `sort-words'."
 
 (use-package magit-file-icons
   ;; Display icons for filenames in Magit buffers!
-  :ensure
+  ;; :ensure  ;;;; FIXME
+  :disabled
   :after magit
   :init
   (magit-file-icons-mode 1)
@@ -1013,6 +1033,12 @@ See `sort-words'."
   (magit-file-icons-enable-diff-file-section-icons t)
   (magit-file-icons-enable-untracked-icons t)
   (magit-file-icons-enable-diffstat-icons t))
+
+(use-package turepo
+  ;; Open your project's git repository in the browser in a flash.
+  :ensure
+  ;; :bind (("C-c g r" . turepo))
+  ) ;;;;; CHECK
 
 ;;; ---------------------------------------------------------------------------
 
@@ -1109,7 +1135,7 @@ See `sort-words'."
 (use-package company
   ;; Code completion framework. The name stands for “complete anything”
   :ensure
-  ;;:delight (company-mode "C…")
+  :defer 1
   :bind ([(control .)] . company-complete)
   :hook (after-init . global-company-mode)
   :config
@@ -1134,7 +1160,7 @@ See `sort-words'."
 ;;   ;; Missing Glyphs
 ;;   ;; If I ever use a font with a missing glyph, this will let Emacs check the
 ;;   ;; Symbola font (http://users.teilar.gr/~g1951d/) for the missing data.
-;;   (set-fontset-font t 'symbol (font-spec :name "Symbola" :size 16) nil 'preppend))
+;;   (set-fontset-font t 'symbol (font-spec :name "Symbola" :size 16) nil 'prepend))
 
 (defun my/set-symbola-font (frame)
   "Adjusts the font settings of FRAME so Emacs can display emoji properly."
@@ -1142,7 +1168,7 @@ See `sort-words'."
   (if (find-font (font-spec :name "Symbola"))
       (progn
         (message " found.")
-        (set-fontset-font t 'symbol (font-spec :name "Symbola") frame 'preppend))
+        (set-fontset-font t 'symbol (font-spec :name "Symbola") frame 'prepend))
     (message " not found.")))
 
 ;; For when Emacs is started in GUI mode.
@@ -1158,7 +1184,7 @@ See `sort-words'."
 ;;                                         (if (find-font (font-spec :name "Symbola"))
 ;;                                             (progn
 ;;                                               (message "..............FOUND.")
-;;                                               (set-fontset-font t 'symbol (font-spec :name "Symbola" :size 16) frame 'preppend))
+;;                                               (set-fontset-font t 'symbol (font-spec :name "Symbola" :size 16) frame 'prepend))
 ;;                                           (message "...........NOT FOUND."))) )
 
 
@@ -1195,8 +1221,19 @@ See `sort-words'."
 (use-package flycheck
   ;; modern on-the-fly syntax checking
   :ensure
-  :custom (flycheck-disabled-checkers '(emacs-lisp-checkdoc))
-  :hook (after-init . global-flycheck-mode))
+  :custom
+  (flycheck-disabled-checkers '(emacs-lisp-checkdoc))
+  (flycheck-checker-error-threshold 2000) ; Increase threshold (default: 400)
+  :hook
+  (after-init . global-flycheck-mode)
+  ;; Disable flycheck in *scratch*: since Emacs 30, the emacs-lisp checker
+  ;; is auto-disabled for untrusted content (CVE-2024-53920), so global-flycheck-mode
+  ;; would otherwise display a noisy "no checker can run here" message on startup.
+  (lisp-interaction-mode . (lambda ()
+                             (when (string= (buffer-name) "*scratch*")
+                               (flycheck-mode -1))))
+  )
+
 
 ;; (use-package flycheck-color-mode-line
 ;;   ;; colors the mode line according to the Flycheck status
@@ -1207,6 +1244,7 @@ See `sort-words'."
 (use-package flycheck-pos-tip
   ;; shows flycheck error messages in a graphical popup
   :ensure
+  :disabled ;; FIXME
   :after flycheck
   :custom (flycheck-pos-tip-timeout 15)
   :config (flycheck-pos-tip-mode))
@@ -1222,68 +1260,6 @@ See `sort-words'."
   :ensure
   :after flycheck
   :hook (flycheck-mode . flycheck-status-emoji-mode))
-
-(use-package irony
-  ;; A C/C++/Objective-C minor mode powered by libclang
-  :ensure
-  :disabled
-  :defer000000
-  ;; :delight "👔"
-  
-  :init
-  (message "INIT irony...")
-  (add-hook 'c-mode-hook #'irony-mode)
-  (add-hook 'c++-mode-hook #'irony-mode)
-  (add-hook 'objc-mode-hook #'irony-mode)
-  
-  :config
-  (message "CONFIGURE irony...")
-  (add-hook 'irony-mode-hook #'electric-pair-mode)
-  (add-hook 'irony-mode-hook #'flycheck-mode)
-  (add-hook 'irony-mode-hook #'irony-cdb-autosetup-compile-options)
-  (bind-keys :map irony-mode-map
-             ([remap completion-at-point] . irony-completion-at-point-async)
-             ([remap complete-symbol]     . irony-completion-at-point-async))
-  )
-
-(use-package company-irony
-  :ensure
-  :disabled
-  :after (irony company)
-  :hook (irony-mode . company-irony-setup-begin-commands)
-  :config (add-to-list 'company-backends 'company-irony))
-
-(use-package company-irony-c-headers
-  ;; a company-mode backend for C/C++ header files that works with irony-mode
-  :ensure
-  :disabled
-  :after company-irony
-  :config (add-to-list 'company-backends 'company-irony-c-headers))
-
-(use-package flycheck-irony
-  :ensure
-  :disabled
-  :defer
-  :after (irony flycheck)
-  :hook (flycheck-mode . flycheck-irony-setup))
-
-(use-package irony-eldoc
-  :ensure
-  :disabled
-  :after irony
-  :hook (irony-mode . irony-eldoc))
-
-(use-package flycheck-clang-analyzer
-  :ensure
-  :disabled
-  :defer
-  :after flycheck-irony
-  :config
-  ;; automatically sets itself up as next checker after irony
-  (message "CONFIG flycheck-clang-analyzer")
-  (flycheck-clang-analyzer-setup))
-
-
 
 (use-package cmake-mode
   ;; Major-mode for editing CMake sources
@@ -1368,44 +1344,108 @@ See `sort-words'."
 ;;; ---------------------------------------------------------------------
 ;;; latex
 
-(use-package tex-site
+;; ;; Install AUCTeX itself via VCS and pin it.
+;; (use-package auctex
+;;   ;:vc (:url "https://git.savannah.gnu.org/git/auctex.git"
+;;   ;     ;; Options for :rev:
+;;   ;     ;;  - a tag name (e.g., "13.3.6" or "release_13_3_6", depending on repo tags)
+;;   ;     ;;  - a branch name
+;;   ;     ;;  - a specific commit hash
+;;   ;     ;;  - :last-release (default) or :newest
+;;   ;     :rev "auctex-14.0.9")
+;;   :load-path "cloned/auctex/"
+;;   :init
+;;   (message ">>>> AUCTeX from Git :init")
+;;   :config
+;;   (message ">>>> AUCTeX from Git :config")
+;;   (message ">>>> AUCTeX version: %s" AUCTeX-version))
+
+(use-package tex
   :ensure auctex
+  ;; :ensure nil          ;; IMPORTANT: don’t auto-upgrade from archives
+  :after auctex
   :defer
-  :hook
-  (LaTeX-mode . (lambda () (local-unset-key "\"")))
   :custom
-  (LaTeX-item-indent 0)
+  (TeX-source-correlate-mode t) ; forward and inverse search
+  (TeX-auto-save t) ; automatically save style information when saving the buffer
+  (TeX-parse-self t) ; parse file after loading it if no style hook is found for it
+  (TeX-quote-after-quote t) ; opening and closing quotes are inserted only after "
+  (LaTeX-item-indent 0) ; extra indentation for lines beginning with an item (default: -2)
+  (TeX-error-overview-open-after-TeX-run t) ; default: nil
+  ;; (TeX-interactive-mode t) ; default: nil
+  ;; TeX-PDF-mode
+  ;; TeX-indent-open-delimiters
+  ;; TeX-indent-close-delimiters
   :config
-  ;; (setq-default TeX-master nil) ; Query for master file.
+  (message ">>>> TEX")
+  (setq-default TeX-output-dir "_build")
+  ;; (setq-default TeX-master nil) ; query for master file.
+  :hook
+  (LaTeX-mode . (lambda ()
+                  "Configure flycheck for LaTeX mode with optimized chktex settings."
+                  ;; Only proceed if flycheck is active
+                  (when (bound-and-true-p flycheck-mode)
+                    ;; Use ONLY chktex for LaTeX files (disable lacheck and others)
+                    (setq flycheck-checker 'tex-chktex)
+                    ;; Configure chktex arguments to reduce noise
+                    (setq flycheck-latex-chktex-args 
+                          '("-I"         ; Ignore included files
+                            "-q"         ; Quiet mode
+                            "-n1"        ; Space after commands
+                            "-n3"        ; Intersentence spacing  
+                            "-n6"        ; Non-breaking spaces
+                            "-n8"        ; Dash length
+                            "-n12"       ; Micro-typography spacing
+                            "-n24"       ; Pagereference spaces
+                            "-n38"       ; Space after sentence end
+                            )))))
+  ;; (LaTeX-mode . flymake-mode) ; flymake integration for latex documents using "chktex" as a backend
   )
 
 (use-package latex
-  ;; :disabled ;;; ERROR
   :ensure auctex
-  :defer
-  :config
-  (add-to-list 'LaTeX-font-list '(?\C-k "\\alert{" "}"))
-  (add-to-list 'LaTeX-font-list '(?\C-v "\\verb|" "|"))
-  (add-to-list 'LaTeX-font-list '(?\C-p "\\pyginline|" "|"))
-  (add-to-list 'LaTeX-font-list '(?\C-m "\\mintinline{c++}{" "}"))
-  ;; (add-to-list 'LaTeX-verbatim-macros-with-delims "pyginline")
-  ;; (add-to-list 'LaTeX-verbatim-environments "pygmentex")
-  )
-
-;; REVIEW THIS JRM
-(use-package auctex-latexmk
-  ;; adds LatexMk support to AUCTeX
-  :ensure
+  ;; :ensure nil          ;; IMPORTANT: don’t auto-upgrade from archives
+  :after auctex
   :defer
   :init
-  ;; M-x TeX-command-master (or C-c C-c) to use LatexMk command to compile TeX
-  ;; source.
-  (setq auctex-latexmk-inherit-TeX-PDF-mode t)
+  ;; https://www.reddit.com/r/emacs/comments/5f99nv/help_with_auctex_how_to_delete_an_environment/
+  (defun my/LaTeX-delete-environment ()
+    (interactive)
+    (when (LaTeX-current-environment)
+      (save-excursion
+        (let* ((begin-start (save-excursion
+                              (LaTeX-find-matching-begin)
+                              (point)))
+               (begin-end (save-excursion
+                            (goto-char begin-start)
+                            (search-forward-regexp "begin{.*?}")))
+               (end-end (save-excursion
+                          (LaTeX-find-matching-end)
+                          (point)))
+               (end-start (save-excursion
+                            (goto-char end-end)
+                            (1- (search-backward-regexp "\\end")))))
+          ;; delete end first since if we delete begin first it shifts the
+          ;; location of end
+          (delete-region end-start end-end)
+          (delete-region begin-start begin-end)))))
+  :bind (:map LaTeX-mode-map
+              ("C-c C-x C-e" . my/LaTeX-delete-environment))
   :config
-  (auctex-latexmk-setup)
-  :hook
-  (TeX-mode . (lambda () (setq TeX-command-default "LatexMk")))
-  (LaTeX-mode . (lambda () (setq TeX-command-default "LatexMk")))
+  (message ">>>> LATEX")
+  (add-to-list 'LaTeX-font-list '(?\C-k "\\alert{" "}"))
+  (add-to-list 'LaTeX-font-list '(?\C-v "\\verb|" "|"))
+  (add-to-list 'LaTeX-font-list '(?\C-h "\\haskellinline{" "}"))
+  (add-to-list 'LaTeX-font-list '(?\C-p "\\pyginline|" "|"))
+  (add-to-list 'LaTeX-font-list '(?\C-m "\\mintinline{c++}{" "}"))
+  (add-to-list 'LaTeX-verbatim-macros-with-delims "pyginline")
+  (add-to-list 'LaTeX-verbatim-macros-with-delims "mintinline")
+  (add-to-list 'LaTeX-verbatim-macros-with-delims "haskellinline")
+  (add-to-list 'LaTeX-verbatim-environments "pygmentex")
+  (add-to-list 'LaTeX-verbatim-environments "minted")
+  (add-to-list 'LaTeX-verbatim-environments "haskellcode")
+  (add-to-list 'LaTeX-verbatim-environments "runexample")
+  (add-to-list 'LaTeX-indent-environment-list '("pygmentex" current-indentation))
   )
 
 (use-package tex-item
@@ -1437,12 +1477,12 @@ See `sort-words'."
 
 (use-package auctex-cont-latexmk
   ;; Run latexmk continuously, report errors via flymake
+  ;; auctex-cont-latexmk-command
   :ensure
   :disabled
   :after latex
-  :bind
-  (:map LaTeX-mode-map
-        ("C-c k" . auctex-cont-latexmk-toggle)))
+  :bind (:map LaTeX-mode-map
+              ("C-c k" . auctex-cont-latexmk-toggle)))
 
 (use-package preview-auto
   ;; Automatic previews in AUCTeX
@@ -1520,13 +1560,11 @@ See `sort-words'."
 
 (use-package cc-mode
   :defer
+  :bind (:map c-mode-base-map
+              ("C-x c" . compile))
+  :custom
+  (c-basic-offset 2)
   :config
-  ;;
-  (setq-default c-basic-offset 2)
-  
-  ;; new key bindings
-  (define-key c-mode-base-map [(control x) ?c] 'compile)
-  
   ;; default styles of indentation:
   ;; user gnu k&r bsd stroustrup whitesmith ellemtel linux python java awk
   ;; C-c .		c-set-style
@@ -1553,20 +1591,6 @@ See `sort-words'."
   :ensure
   :hook (((c-mode c++-mode) . google-set-c-style)
          (c-mode-common . google-make-newline-indent)))
-
-(use-package modern-cpp-font-lock
-  ;; Font-locking for "Modern C++"
-  :ensure
-  :after cc-mode
-  :hook (c++-mode . modern-c++-font-lock-mode))
-
-(use-package clang-format
-  :when (executable-find "clang-format")
-  :ensure
-  :defer
-  :bind ([C-c C-f] . clang-format-region)
-  :custom (clang-format-style "llvm")
-  )
 
 (use-package eclim ;  an interface to the Eclipse IDE
   :disabled
@@ -1611,6 +1635,71 @@ See `sort-words'."
                                         ;   with ccls
                                         ;     or clangd
                                         ; cquery
+
+
+
+
+;; --- IDE-like "Run Program" Command ---
+
+;; The following code snippet creates an interactive Emacs command named
+;; run-program, designed to replicate the "Run" functionality found in
+;; modern IDEs. It serves as a companion to the native compile command.
+;;
+;; Its main features are:
+;;
+;;     Interactive Command: When invoked, it prompts for a command line in
+;;     the minibuffer.
+;;
+;;     Separate History: It maintains its own history for run commands,
+;;     which does not mix with the compilation history.
+;;
+;;     Interactive Output: The command is executed in a comint buffer
+;;     (similar to a terminal), which appears in a pop-up window at the
+;;     bottom of the frame. This allows programs that require user input
+;;     (e.g., via scanf, cin, etc.) to work correctly.
+;;
+;;     Reusable Window: The output window is reused in subsequent runs,
+;;     keeping the screen organized.
+;;
+;;     Convenient Keybinding: By default, the command is bound to the F5 key
+;;     for quick access, mimicking the behavior of many IDEs.
+
+;; 1. Variables to store the last command and the command history.
+(defvar run-program-command "make run"
+  "The last command used by `run-program`. Serves as the default at the prompt.")
+
+(defvar run-program-history nil
+  "History list for commands executed with `run-program`.")
+
+;; 2. The new interactive command.
+(defun run-program (command)
+  "Prompt for a shell COMMAND and run it in a reusable, interactive buffer.
+This command maintains a command history separate from the standard `compile`
+command. The output buffer is interactive (comint-mode), allowing programs
+that require user input (e.g., via scanf) to work correctly."
+  (interactive
+   ;; Prompt the user for the command, providing a default value and history.
+   (list (read-from-minibuffer "Run (interactive): "
+                               run-program-command
+                               nil ;; No special keymap
+                               nil ;; Use default history settings
+                               'run-program-history)))
+  ;; Save the command for the next invocation and for the history list.
+  (setq run-program-command command)
+  (add-to-history 'run-program-history command)
+
+  ;; Use the compilation infrastructure to run the command.
+  (compilation-start command
+                     'comint-mode
+                     (lambda (mode-name) "*running*"))
+
+  ;; 3. Make the new window active
+  (let ((run-window (get-buffer-window "*running*" (selected-frame))))
+    (when run-window
+      (select-window run-window))))
+
+;; 3. (Optional but recommended) A global keybinding for the command.
+;; (global-set-key (kbd "<f5>") #'run-program)
 
 ;;; ---------------------------------------------------------------------
 ;;; lsp client
@@ -1670,9 +1759,9 @@ See `sort-words'."
          (nix-mode . eglot-ensure)
          ;; (sh-mode . eglot-ensure)
          )
-  :custom
+  ;; :custom
   ;; (eglot-autoshutdown t)  ;; shutdown language server after closing last file
-  (eglot-confirm-server-initiated-edits nil)  ;; allow edits without confirmation
+  ;; (eglot-confirm-server-edits nil)  ;; allow edits without confirmation
   :bind (
          ("C-c h i" . eglot-find-implementation)
          ("C-c h e" . eglot)
@@ -1681,7 +1770,10 @@ See `sort-words'."
          ("C-c h a" . eglot-code-actions)
          ("C-c h m" . eglot-menu)
          ("C-c h f" . eglot-format-buffer)
-         )  
+         )
+  :bind (:map eglot-mode-map
+              ;; Um atalho conveniente para o comando de formatação do eglot
+              ("C-c =" . eglot-format))
   :hook
   ;; https://emacs.stackexchange.com/questions/73983/how-to-make-eldoc-only-popup-on-demand
   (eglot-managed-mode . (lambda ()
@@ -1691,16 +1783,30 @@ See `sort-words'."
                           ;; buffer. Alternatively we could tell eglot to stay out of eldoc, and add
                           ;; the hooks manually, but that seems fragile to updates in eglot.
                           (eldoc-mode -1)))
+  :config
+  ;; Adiciona uma entrada customizada para os modos C/C++ na frente da lista de servidores.
+  ;; O Eglot usará a primeira que encontrar.
+  ;; (add-to-list 'eglot-server-programs
+  ;;              '((c++-mode c-mode) . ("clangd" "--fallback-style=Google"))))  
+
+  ;; ???????????
+  ;; https://www.reddit.com/r/emacs/comments/1h7lmir/what_emacs_plugins_do_you_recommend_for/
+  ;; (setq-default eglot-workspace-configuration
+  ;;               '(:haskell (:plugin (:stan (:globalOn t))
+  ;;                                   :formattingProvider "ormolu")))
   )
 
-(use-package tree-sitter ;; ?????????????????????????????
-  :ensure
-  :config
-  (global-tree-sitter-mode))
+;; (use-package tree-sitter
+;;   ;; Emacs Lisp bindings for tree-sitter
+;;   ;; For Emacs 29+, please use the built-in integration instead of this package.
+;;   :ensure 
+;;   :config
+;;   (global-tree-sitter-mode))
 
-(use-package tree-sitter-langs ;; ?????????????????????????????
-  :ensure
-  :after tree-sitter)
+;; (use-package tree-sitter-langs
+;;   ;; Language bundle for Emacs's tree-sitter package 
+;;   :ensure
+;;   :after tree-sitter)
 
 ;;; ---------------------------------------------------------------------
 ;;; python-mode
@@ -1721,10 +1827,20 @@ See `sort-words'."
 
 ;;; ---------------------------------------------------------------------
 
+(use-package format-all
+  :ensure t
+  :defer t
+  :hook (haskell-mode . format-all-ensure-formatter)
+  ;; :custom
+  ;; ;; Enable format on save for all programming modes.
+  ;; ;; A very strong opinion, but one that ensures consistency.
+  ;; (format-all-format-on-save t)
+  )
+
 (use-package haskell-mode
   ;; a Haskell editing mode
-  :ensure
-  :defer
+  :ensure t
+  :defer t
   :bind (:map haskell-mode-map
          ;; ("F8" . haskell-navigate-imports)
          ;; ("C-c m i s" . haskell-sort-imports)
@@ -1736,23 +1852,29 @@ See `sort-words'."
          ;; Recommended Haskell Mode bindings, see
          ;; http://haskell.github.io/haskell-mode/manual/latest/Interactive-Haskell.html
          )
-  :hook
-  (haskell-mode . tree-sitter-hl-mode)
-   ;;(
-   ;; (haskell-mode . interactive-haskell-mode)
-   ;; (haskell-mode . flycheck-mode)
-   ;; (haskell-mode . (lambda ()
-   ;;                   ;; completion support: in order to provide candidates for
-   ;;                   ;; identifiers defined locally in let and where blocks combine
-   ;;                   ;; completion candidates from completion-at-point function
-   ;;                   ;; (company-capf backend) and dynamic abbrevs
-   ;;                   (set (make-local-variable 'company-backends)
-   ;;                        (append '((company-capf company-dabbrev-code))
-   ;;                                company-backends)))))
+  ;; :hook
+  ;; ;; (haskell-mode . tree-sitter-hl-mode)
+  ;; (haskell-mode . interactive-haskell-mode)
+  ;; (haskell-mode . flycheck-mode)
+  ;; (haskell-mode . (lambda ()
+  ;;                   ;; completion support: in order to provide candidates for
+  ;;                   ;; identifiers defined locally in let and where blocks combine
+  ;;                   ;; completion candidates from completion-at-point function
+  ;;                   ;; (company-capf backend) and dynamic abbrevs
+  ;;                   (set (make-local-variable 'company-backends)
+  ;;                        (append '((company-capf company-dabbrev-code))
+  ;;                                 company-backends))))
   :custom
   (haskell-process-auto-import-loaded-modules t)
   (haskell-process-suggest-remove-import-lines t)
-  (haskell-process-log t))
+  (haskell-process-log t)
+  :init
+  ;; Configure the formatter
+  (setq format-all-formatters
+        '(("Haskell" ormolu)))
+  ;; Uncomment if needed to help Emacs find ormolu
+  ;; (add-to-list 'exec-path "~/.cabal/bin")
+  )
 
 ;; (use-package lsp-haskell
 ;;   ;; Interacting with a Haskell language server such as
@@ -1940,17 +2062,34 @@ See `sort-words'."
   :bind (:map tuareg-mode-map
               ("M-<iso-lefttab>" . ocamlformat)))
 
-;; Add opam emacs directory to your load-path by appending this to your .emacs:
-(let ((opam-share (ignore-errors (car (process-lines "opam" "config" "var" "share")))))
-  (when (and opam-share (file-directory-p opam-share))
-    ;; Register Merlin
-    (add-to-list 'load-path (expand-file-name "emacs/site-lisp" opam-share))
-    (autoload 'merlin-mode "merlin" nil t nil)
-    ;; Automatically start it in OCaml buffers
-    (add-hook 'tuareg-mode-hook 'merlin-mode t)
-    (add-hook 'caml-mode-hook 'merlin-mode t)
-    ;; Use opam switch to lookup ocamlmerlin binary
-    (setq merlin-command 'opam)))
+;; ;; Add opam emacs directory to your load-path
+;; (let ((opam-share (ignore-errors (car (process-lines "opam" "config" "var" "share")))))
+;;   (when (and opam-share (file-directory-p opam-share))
+;;     ;; Register Merlin
+;;     (add-to-list 'load-path (expand-file-name "emacs/site-lisp" opam-share))
+;;     (autoload 'merlin-mode "merlin" nil t nil)
+;;     ;; Automatically start it in OCaml buffers
+;;     (add-hook 'tuareg-mode-hook 'merlin-mode t)
+;;     (add-hook 'caml-mode-hook 'merlin-mode t)
+;;     ;; Use opam switch to lookup ocamlmerlin binary
+;;     (setq merlin-command 'opam)))
+
+(defun jrm/enable-merlin-from-opam ()
+  "Find Merlin through opam on first use and enable it in this OCaml buffer."
+  (unless (featurep 'merlin)
+    (when-let* ((opam-share
+                 (ignore-errors
+                   (car (process-lines "opam" "config" "var" "share"))))
+                (site-lisp (expand-file-name "emacs/site-lisp" opam-share))
+                ((file-directory-p site-lisp)))
+      (add-to-list 'load-path site-lisp)
+      (require 'merlin nil 'noerror)))
+  (when (featurep 'merlin)
+    (setq merlin-command 'opam)
+    (merlin-mode 1)))
+
+(add-hook 'tuareg-mode-hook #'jrm/enable-merlin-from-opam 90)
+(add-hook 'caml-mode-hook   #'jrm/enable-merlin-from-opam 90)
 
 ;;;----------------------------------------------------------------------------
 
@@ -2083,10 +2222,12 @@ See `sort-words'."
   :defer
   )
 
-(use-package post
+(use-package post-mode
   ;; use emacs as an external editor for mail and news
   ;; https://github.com/zedinosaur/post-mode
-  :load-path "cloned/post-mode/"
+  :vc (:fetcher github :repo zedinosaur/post-mode)
+  ;;:ensure ;; FIXME
+  :disabled
   :mode (
          ("mutt-[a-zA-Z0-9-.]+-[0-9]+-[0-9]+\\(-[a-fA-F0-9]+\\)?\\'" . post-mode)
          ( "mutt[a-zA-Z0-9._-]\\{6\\}\\'" . post-mode)
@@ -2118,8 +2259,8 @@ See `sort-words'."
                 boxquote-top-corner    "╭")     ; U+256F
   )
 
-;; (setq-default fill-column 76)
-;; (setq fill-individual-varying-indent t) ; ??????????????
+(setq-default fill-column 76)
+(setq fill-individual-varying-indent t) ; ??????????????
 
 ;;; ---------------------------------------------------------------------------
 ;;; Themes
@@ -2127,7 +2268,7 @@ See `sort-words'."
 (use-package adwaita-dark-theme             :ensure :defer) ; dark
 (use-package alect-themes                   :ensure :defer) ; dark light
 (use-package apropospriate-theme            :ensure :defer) ; dark light
-(use-package arc-dark-theme                 :load-path "cloned/arc-dark-theme" :defer) ; dark
+;; (use-package arc-dark-theme                 :ensure :defer :defer :vc (:fetcher github :repo cfraz89/arc-dark-theme)) ; dark ;; FIXME
 ;; (use-package avk-emacs-themes               :ensure :defer) ; dark light
 ;; (use-package ayu-theme                      :ensure :defer) ; dark light
 ;; (use-package berrys-theme                   :ensure :defer) ;      light
@@ -2141,7 +2282,6 @@ See `sort-words'."
 ;; (use-package dark-mint-theme                :ensure :defer) ; dark
 ;; (use-package doneburn-theme                 :ensure :defer) ;      light
 (use-package dream-theme                    :ensure :defer) ; dark
-(use-package ef-themes                      :ensure :defer) ; dark light
 ;; (use-package eink-theme                     :ensure :defer) ;      light
 ;; (use-package exotica-theme                  :ensure :defer) ; dark
 ;; (use-package faff-theme                     :ensure :defer) ;      light
@@ -2196,6 +2336,7 @@ See `sort-words'."
 ;; (use-package suscolors-theme                :ensure :defer) ; dark
 ;; (use-package tao-theme                      :ensure :defer) ; 
 ;; (use-package toxi-theme                     :ensure :defer) ; dark
+(use-package tomorrow-night-deepblue-theme     :ensure :defer) ; dark
 ;; (use-package tron-legacy-theme              :ensure :defer) ; dark
 ;; (use-package vs-dark-theme                  :ensure :defer) ; dark
 ;; (use-package vs-light-theme                 :ensure :defer) ;      light
@@ -2214,21 +2355,33 @@ See `sort-words'."
 ;;   (doom-themes-org-config) ; corrects (and improves) org-mode's native fontification
 ;;   )
 
+(use-package ef-themes
+  :ensure
+  :defer
+  )
+
 (use-package modus-themes
   :ensure
-
-  :init
-  ;; Add all your customizations prior to loading the themes
-  (setq modus-themes-italic-constructs t
-        modus-themes-bold-constructs t
-        modus-themes-mixed-fonts t
-        )
-
+  :vc (:url "https://gitlab.com/protesilaos/modus-themes" :branch "main")
+  :custom
+  (modus-themes-bold-constructs t)
+  (modus-themes-italic-constructs t)
+  (modus-themes-mixed-fonts t)
   :config
   ;; Load the theme of your choice.
-  ;; (load-theme 'modus-operandi :no-confim)
-
+  ;; (modus-themes-load-theme 'modus-operandi)
   ;; :bind ("<f5>" . modus-themes-toggle)
+  )
+
+(use-package koishi-theme
+  :ensure
+  :defer
+  :init
+  ;; set `koishi-theme-mode' to t if you want to use light theme,
+  ;; this variable should be configured before you load theme.
+  (setq koishi-theme-mode t)
+  ;; ;; enable koishi theme
+  ;; (load-theme 'koishi)
   )
 
 ;; ;; http://stackoverflow.com/questions/9900232/changing-color-themes-emacs-24-order-matters/15595000#15595000
@@ -2336,10 +2489,10 @@ See `sort-words'."
 ;;; fvwm-mode
 ;;;
 
-(use-package fvwm-mode
-  ;; A major mode for editing Fvwm configuration files
-  :ensure
-  :defer)
+;; (use-package fvwm-mode
+;;   ;; A major mode for editing Fvwm configuration files
+;;   :ensure ;; FIXME
+;;   :defer)
 
 ;;;----------------------------------------------------------------------------
 ;;; ERC (Emacs IRC Client)
@@ -2497,7 +2650,8 @@ See `sort-words'."
 
 (use-package nix-mode
   :ensure
-  :defer
+  :defer 5
+  ;; :demand
   :hook
   (nix-mode . (lambda ()
                 (use-local-map nix-mode-map)
@@ -2527,7 +2681,14 @@ See `sort-words'."
   )
 
 ;;;----------------------------------------------------------------------------
-;;; tabs
+;;; Buffer switching + tabs
+
+(use-package ebs
+  ;; easy buffer switch
+  ;; obtained from http://www.emacswiki.org/elisp/ebs.el
+  :bind ([(control tab)] . ebs-switch-buffer)
+  :config
+  (ebs-initialize))
 
 (use-package svg-tag-mode
   ;; A minor mode for Emacs that replace keywords with nice SVG labels
@@ -2539,184 +2700,57 @@ See `sort-words'."
   )
 
 ;;; tab-line-mode
-(use-package emacs
+(use-package tab-line
+  :ensure nil ; built-in, no need to install
+  :demand
+  :custom
+  (tab-line-tabs-function #'tab-line-tabs-window-buffers)
+  ;; (tab-line-separator (propertize "|" 'face  '(foreground-color "cyan"))) ;;;;;;;;;;;;;;;;; FIXME
+  :bind
+  ("C-<prior>" . tab-line-switch-to-prev-tab) ; <prior> = page up
+  ("C-<next>" . tab-line-switch-to-next-tab) ; <next> = page down
   :config
-  ;; (setq tab-line-separator " ")  ;; set it to empty
-  (setq tab-line-separator (propertize "|" 'face  '(foreground-color . "cyan")))
+  (setq tab-line-separator (propertize "┊" 'face 'shadow))
   (global-tab-line-mode t))
 
-
-;; (tab-bar-mode 1)
-;; (setq tab-bar-show 1)                      ;; hide bar if <= 1 tabs open
-;; (setq tab-bar-close-button-show nil)       ;; hide tab close / X button
-;; (setq tab-bar-new-tab-choice "*dashboard*");; buffer to show in new tabs
-;; (setq tab-bar-tab-hints t)                 ;; show tab numbers
-;; (setq tab-bar-format '(tab-bar-format-tabs tab-bar-separator))) ;; elements to include in bar
-
-;; (when (require 'tabbar nil 'noerror)
-;;   (tabbar-mode)
-
-;;   ;; http://code.google.com/p/my-emacs-config/source/browse/trunk/home/.emacs-config/settings/tabbar-settings.el?r=93
-;;   ;;;;(require 'tabbar-settings nil 'noerror)
-
-
-;;   ;; (define-key global-map [(alt j)] 'tabbar-backward)
-;;   ;; (define-key global-map [(alt k)] 'tabbar-forward)
-;;   )
-
-;; (setq tabbar-ruler-global-tabbar 't) ; If you want tabbar
-;; ;; (setq tabbar-ruler-global-ruler 't)  ; if you want a global ruler
-;; ;; (setq tabbar-ruler-popup-menu 't)    ; If you want a popup menu.
-;; ;; (setq tabbar-ruler-popup-toolbar 't) ; If you want a popup toolbar
-;; (when (require 'tabbar-ruler nil 'noerror)
-;;   (set-face-attribute 'tabbar-default nil :family "sans" :width 'condensed :height 80)
-;;   )
-
-;; (use-package tabbar
-;;   :disabled nil
-;;   :ensure t
-;;   ;; :bind (("<M-left>" . tabbar-backward-tab)
-;;   ;;        ("<M-right>" . tabbar-forward-tab))
-;;   ;; :demand
-;;   :config  
-;;   ;; (defun my/tabbar-buffer-groups ()
-;;   ;;   "Return the list of group names the current buffer belongs to."
-;;   ;;   (list
-;;   ;;    (cond
-;;   ;;     ((or (get-buffer-process (current-buffer))
-;;   ;;          (tabbar-buffer-mode-derived-p major-mode '(comint-mode compilation-mode)))
-;;   ;;      "Process")
-;;   ;;     ((member (buffer-name) '("*scratch*" "*Messages*" "*Help*"))
-;;   ;;      "Common")
-;;   ;;     ((eq major-mode 'dired-mode)
-;;   ;;      "Dired")
-;;   ;;     ((memq major-mode '(help-mode apropos-mode Info-mode Man-mode))
-;;   ;;      "Help")
-;;   ;;     ((memq major-mode
-;;   ;;            '(rmail-mode
-;;   ;;              rmail-edit-mode vm-summary-mode vm-mode mail-mode
-;;   ;;              mh-letter-mode mh-show-mode mh-folder-mode
-;;   ;;              gnus-summary-mode message-mode gnus-group-mode
-;;   ;;              gnus-article-mode score-mode gnus-browse-killed-mode))
-;;   ;;      "Mail")
-;;   ;;     ((and (stringp mode-name)
-;;   ;;           ;; Take care of preserving the match-data because this
-;;   ;;           ;; function is called when updating the header line.
-;;   ;;           (save-match-data (string-match "[^ ]" mode-name)))
-;;   ;;      mode-name)
-;;   ;;     (t (symbol-name major-mode))
-;;   ;;     )))
-
-;;   ;; (defun my/tabbar-buffer-groups ()
-;;   ;;   "Return the list of group names the current buffer belongs to."
-;;   ;;   (list
-;;   ;;    (cond ((string-equal "*" (substring (buffer-name) 0 1)) "emacs")
-;;   ;;          ((eq major-mode 'dired-mode) "emacs")
-;;   ;;          (t "user"))))
-
-;;   (defun my/tabbar-buffer-groups ()
-;;     "Return the list of group names the current buffer belongs to."
-;;     (list "all"))
-
-;;   (setq tabbar-buffer-groups-function #'my/tabbar-buffer-groups)
-
-;;   (defun my/tabbar-theme ()
-;;     "Customize tabbar faces based on current theme."
-;;     (require 'color) ; color manipulation library
-;;     ;; (let ((base "wheat"))
-;;     (let ((base (face-background 'mode-line))
-;;           (fg (face-foreground 'mode-line)))
-;;       (set-face-attribute 'tabbar-default nil
-;;                           ;; :inherit 'variable-pitch
-;;                           :inherit 'mode-line
-;;                           :background base
-;;                           :foreground fg
-;;                           :family "Helvetica LT Std"
-;;                           :width 'condensed)
-;;       (set-face-attribute 'tabbar-unselected nil
-;;                           :inherit 'tabbar-default
-;;                           :box `(:line-width 2 :color ,base))
-;;       (set-face-attribute 'tabbar-selected nil
-;;                           :inherit 'tabbar-default
-;;                           :background (color-darken-name base 20)
-;;                           :weight 'bold
-;;                           :box `(:line-width 2 :color ,(color-darken-name base 20)))
-;;       (set-face-attribute 'tabbar-highlight nil ; tab during mouse-overs
-;;                           :inherit 'tabbar-default
-;;                           :underline t)
-;;       (set-face-attribute 'tabbar-modified nil ; unsaved tabs
-;;                           :inherit 'tabbar-default
-;;                           :foreground "dark breen"
-;;                           :strike-through t)
-;;       (set-face-attribute 'tabbar-button nil
-;;                           :inherit 'tabbar-default
-;;                           :box `(:line-width 2 :color ,base))
-;;       (set-face-attribute 'tabbar-button-highlight nil ; button during mouse-overs
-;;                           :inherit 'tabbar-default
-;;                           :box `(:line-width 2 :color ,(color-darken-name base 20)))
-;;       (set-face-attribute 'tabbar-separator nil
-;;                           :inherit 'tabbar-default
-;;                           :height 0.7)
-;;       ))
-
-;;   ;; (advice-add 'load-theme :after
-;;   ;;             (lambda (theme &optional no-confirm no-enable)
-;;   ;;               (my/tabbar-theme)))
-
-;;   (my/tabbar-theme)
-  
-;;   ;; Change padding of the tabs
-;;   ;; we also need to set separator to avoid overlapping tabs by highlighted tabs
-;;   (setq tabbar-separator '(1.0))
-
-;;   (tabbar-mode t))
-
-
-(use-package tabbar-ruler
+(use-package tab-line-nerd-icons
+  ;; Uses the nerd-icons package to apply appropriate icons to tab-line tabs
   :ensure
-  :disabled
-  :bind ("C-c t" . tabbar-ruler-move)
-  :init
-  (setq tabbar-ruler-global-tabbar t)    ; get tabbar
-  ;; (setq tabbar-ruler-global-ruler t)     ; get global ruler
-  ;; (setq tabbar-ruler-popup-menu t)       ; get popup menu.
-  ;; (setq tabbar-ruler-popup-toolbar t)    ; get popup toolbar
-  ;; (setq tabbar-ruler-popup-scrollbar t)  ; show scroll-bar on mouse-move
+  :after tab-line
   :config
-  (tabbar-install-faces)
-  )
+  (tab-line-nerd-icons-global-mode))
+
 
 (use-package centaur-tabs
+  ;; Aesthetic, modern looking tabs plugin
   :ensure
   :disabled
   :demand
   :custom
   (centaur-tabs-style "bar")
+  (centaur-tabs-set-icons t)
+  (centaur-tabs-show-navigation-buttons t)
+  (centaur-tabs-set-bar 'under)
   :config
+  (centaur-tabs-change-fonts (face-attribute 'variable-pitch :family) 90)
+  (centaur-tabs-headline-match)
   (centaur-tabs-mode t)
   :bind
-  ("C-<prior>" . centaur-tabs-backward)
-  ("C-<next>" . centaur-tabs-forward))
+  ("C-<prior>" . centaur-tabs-backward) ; <prior> = page up
+  ("C-<next>" . centaur-tabs-forward)) ; <next> = page down
 
 ;;; ---------------------------------------------------------------------------
 
-(use-package ebs
-  ;; easy buffer switch
-  ;; obtained from http://www.emacswiki.org/elisp/ebs.el
-  :bind ([(control tab)] . ebs-switch-buffer)
-  :config
-  (ebs-initialize))
-
-(use-package webpaste
-  ;; paste whole buffers or parts of buffers to several pastebin-like services
-  :ensure
-  :bind (("C-c C-p C-b" . webpaste-paste-buffer)
-         ("C-c C-p C-r" . webpaste-paste-region))
-  :config
-  ;; (setq webpaste-provider-priority '("gist.github.com" "ptpb.pw" "dpaste.de"))
-  ;; (setq webpaste/paste-confirmation t)
-  ;; (setq webpaste/open-in-browser t)
-  )
+;; (use-package webpaste
+;;   ;; paste whole buffers or parts of buffers to several pastebin-like services
+;;   :ensure ;; FIXME
+;;   :bind (("C-c C-p C-b" . webpaste-paste-buffer)
+;;          ("C-c C-p C-r" . webpaste-paste-region))
+;;   :config
+;;   ;; (setq webpaste-provider-priority '("gist.github.com" "ptpb.pw" "dpaste.de"))
+;;   ;; (setq webpaste/paste-confirmation t)
+;;   ;; (setq webpaste/open-in-browser t)
+;;   )
 
 ;;; ---------------------------------------------------------------------------
 ;;; shell-mode
@@ -2726,21 +2760,21 @@ See `sort-words'."
 ;;; ---------------------------------------------------------------------------
 ;;; matlab-mode
 
-(use-package matlab
-  :ensure matlab-mode
-  :mode (("\\.m$" . matlab-mode)
-         ("\\.sci$" . matlab-mode))
-  :commands (matlab-shell)
-  :config
-  (setq matlab-indent-function t)	; if you want function bodies indented
-  (setq matlab-verify-on-save-flag nil) ; turn off auto-verify on save
-  (defun my/matlab-mode-hook ()
-    (setq fill-column 76))		; where auto-fill should wrap
-  (add-hook 'matlab-mode-hook 'my/matlab-mode-hook)
-  (defun my/matlab-shell-mode-hook ()
-    '())
-  (add-hook 'matlab-shell-mode-hook 'my/matlab-shell-mode-hook)
-  )
+;; (use-package matlab
+;;   :ensure matlab-mode ;; FIXME
+;;   :mode (("\\.m$" . matlab-mode)
+;;          ("\\.sci$" . matlab-mode))
+;;   :commands (matlab-shell)
+;;   :config
+;;   (setq matlab-indent-function t)	; if you want function bodies indented
+;;   (setq matlab-verify-on-save-flag nil) ; turn off auto-verify on save
+;;   (defun my/matlab-mode-hook ()
+;;     (setq fill-column 76))		; where auto-fill should wrap
+;;   (add-hook 'matlab-mode-hook 'my/matlab-mode-hook)
+;;   (defun my/matlab-shell-mode-hook ()
+;;     '())
+;;   (add-hook 'matlab-shell-mode-hook 'my/matlab-shell-mode-hook)
+;;   )
 
 ;; http://forge.scilab.org/index.php/p/scilab-emacs/source/tree/master/scilab.el
 ;;(load "scilab-startup")
@@ -2805,19 +2839,27 @@ See `sort-words'."
 ;; (require 'main-line nil 'noerror)
 
 ;;; ---------------------------------------------------------------------------
-;;; visual-regex
+;;; Nicer interfaces for query-replace
 
 (use-package visual-regexp
-  :ensure t
+  :ensure
+  :disabled
   :bind (("C-c r" . vr/replace)
          ("C-c q" . vr/query-replace)))
+
+(use-package visual-replace
+  :ensure
+  :defer t
+  :bind (("C-c r" . visual-replace)
+         :map isearch-mode-map
+         ("C-c r" . visual-replace-from-isearch)))
 
 ;;;----------------------------------------------------------------------------
 
 (use-package google-translate
   ;; Emacs interface to Google Translate
   :ensure
-  :bind ("\C-c t" . google-translate-smooth-translate)
+  ;; :bind ("\C-c t" . google-translate-smooth-translate)
 
   :init
   (use-package popup :ensure :defer)
@@ -2853,16 +2895,20 @@ See `sort-words'."
 
 (use-package org
   ;; keeping notes, maintaining TODO lists, planning projects, and authoring documents
-  :defer
   :bind
   (("\C-c l" . org-store-link)
    ("\C-c a" . org-agenda)
    ("\C-c b" . org-iswitchb)
    ;; ("\C-c t" . orgtbl-mode)
-   )
+   ;; define um atalho para limpar células de tabelas
+   ;; Ele funcionará em qualquer modo onde o orgtbl-mode esteja ativo.
+   (:map orgtbl-mode-map
+         ("C-c #" . org-table-blank-field)))
   :hook
-  ((org-mode . turn-on-font-lock)
-   (latex-mode . turn-on-orgtbl)))
+  ;; Ativa o editor de tabelas do Org para LaTeX e Markdown
+  ((latex-mode . turn-on-orgtbl)
+   ;; (markdown-mode . turn-on-orgtbl)
+   ))
 
 (use-package epresent
   ;; Simple presentation mode for Emacs Org-mode
@@ -2887,6 +2933,11 @@ See `sort-words'."
          ("\.xsettingsd$" . conf-mode)))
 
 ;;; ---------------------------------------------------------------------------
+
+(use-package gift-mode
+  ;; Major mode for editing quizzes in GIFT format (used in Moodle)
+  :ensure
+  :defer)
 
 (use-package adoc-mode
   :ensure
@@ -2917,17 +2968,31 @@ See `sort-words'."
 
 (use-package pandoc-mode
   :ensure
+  :custom
+  ;; Define um formato de saída padrão para não precisar digitar sempre
+  (pandoc-output-format "pdf")
+  (pandoc-options
+   '((standalone . t)  ; Sempre gerar um documento completo (com cabeçalho)
+     (toc . t)         ; Sempre tentar gerar um índice (Table of Contents)
+     ))
   :hook (markdown-mode . pandoc-mode))
 
 (use-package markdown-mode
   :ensure
   :commands (markdown-mode gfm-mode)
   :mode ("\\.md\\'" . gfm-mode)
+  :bind (:map markdown-mode-map
+              ("C-c t a" . markdown-table-align))
+  :hook (markdown-mode . orgtbl-mode)
   :custom
-  (markdown-command "pandoc -t html5 --pdf-engine=weasyprint")
+  (markdown-command "pandoc -t html5 --pdf-engine=weasyprint") ;; convert Markdown to HTML
+  ;; (markdown-command (concat
+  ;;                    "pandoc"
+  ;;                    " --from=markdown --to=html"
+  ;;                    " --standalone --mathjax --highlight-style=pygments"))
   (markdown-fontify-code-blocks-natively t)
-  ;; :hook
-  ;; (markdown-mode . turn-on-orgtbl)
+  :hook
+  (markdown-mode . turn-on-orgtbl)
   :config
   (advice-add 'markdown-preview :around
               (lambda (orig &rest args)
@@ -2936,22 +3001,26 @@ See `sort-words'."
                   (apply orig args))))
   )
 
-(use-package markdown-xwidget
-  :disabled ; xwidget is not working for me; wait appearing in MELPA
-  :load-path "cloned/markdown-xwidget/"
-  :after markdown-mode
-  ;; :straight (markdown-xwidget
-  ;;            :type git
-  ;;            :host github
-  ;;            :repo "cfclrk/markdown-xwidget"
-  ;;            :files (:defaults "resources"))
-  :bind (:map markdown-mode-command-map
-              ("x" . markdown-xwidget-preview-mode))
-  :custom
-  (markdown-xwidget-command "pandoc")
-  (markdown-xwidget-github-theme "light")
-  (markdown-xwidget-mermaid-theme "default")
-  (markdown-xwidget-code-block-theme "default"))
+;; (use-package markdown-xwidget
+;;   ;; Fetch directly from the Git repository.
+;;   :vc (:url "https://github.com/cas-x/markdown-xwidget.git"
+;;        ;; Check out the latest commit instead of the last tagged release.
+;;        :rev :newest)
+;;   ;; :disabled ; xwidget is not working for me; wait appearing in MELPA
+;;   ;; :load-path "cloned/markdown-xwidget/"
+;;   :after markdown-mode
+;;   ;; :straight (markdown-xwidget
+;;   ;;            :type git
+;;   ;;            :host github
+;;   ;;            :repo "cfclrk/markdown-xwidget"
+;;   ;;            :files (:defaults "resources"))
+;;   :bind (:map markdown-mode-command-map
+;;               ("x" . markdown-xwidget-preview-mode))
+;;   :custom
+;;   (markdown-xwidget-command "pandoc")
+;;   (markdown-xwidget-github-theme "light")
+;;   (markdown-xwidget-mermaid-theme "default")
+;;   (markdown-xwidget-code-block-theme "default"))
 
 (use-package edit-indirect
   ;; Edit regions in separate buffers. Markdown relies on this package
@@ -3067,35 +3136,39 @@ XLFD defaults to the selected frame's font, or the default face's font."
   ;; print text from the buffer as PostScript
   :defer
 
-  :bind (([print]           . ps-spool-buffer-with-faces)
-         ([(meta print)]    . ps-print-buffer-with-faces)
-         ([(meta super p)]  . ps-print-buffer-with-faces)
-         ([(shift print)]   . ps-spool-region-with-faces)
-         ([(control print)] . ps-despool))
-  
-  :config
+  :bind (("<print>"   . ps-spool-buffer-with-faces)
+         ("M-<print>" . ps-print-buffer-with-faces)
+         ("M-s-p"     . ps-print-buffer-with-faces)
+         ("S-<print>" . ps-spool-region-with-faces)
+         ("C-<print>" . ps-despool))  
 
-  (setq ps-printer-name           nil
-        ps-paper-type             'a4
-        ps-top-margin             30
-        ps-bottom-margin          30
-        ps-left-margin            30
-        ps-right-margin           20
-        ps-inter-column           30
-        ps-print-color-p          t
-        ps-font-size              '(9 . 9)
-        ps-header-font-size       '(8 . 8)
-        ps-header-title-font-size '(7 . 7)
-        ps-header-line-pad        0.15
-        ps-header-lines           2
-        ps-header-offset          15
-        ps-print-header-frame     nil
-        ps-right-header           '("/pagenumberstring load")
-        ps-print-header           t
-        ps-show-n-of-n            t
-        ps-lpr-command            (expand-file-name "bin/print-preview.sh" user-emacs-directory)
-        ps-build-face-reference   t
-        )
+  :custom
+  (ps-landscape-mode         t)
+  (ps-number-of-columns      1)
+  (ps-paper-type             'a4)
+  (ps-top-margin             30)
+  (ps-bottom-margin          30)
+  (ps-left-margin            30)
+  (ps-right-margin           20)
+  (ps-inter-column           30)
+  (ps-print-color-p          t)
+  (ps-font-size              '(10 . 10))
+  (ps-header-font-size       '(8 . 8))
+  (ps-header-title-font-size '(7 . 7))
+  (ps-header-line-pad        0.15)
+  (ps-header-lines           2)
+  (ps-header-offset          15)
+  (ps-print-header-frame     nil)
+  (ps-right-header           '("/pagenumberstring load"))
+  (ps-print-header           t)
+  (ps-show-n-of-n            t)
+  (ps-build-face-reference   t)
+  ;; (ps-use-face-background    t)
+  (ps-lpr-command            (let ((script (expand-file-name "bin/print-preview.sh"
+                                                             user-emacs-directory)))
+                               (if (file-exists-p script) script "lpr")))
+
+  :config
 
   (defun ps-spool-to-pdf (beg end &rest ignore)
     (interactive "r")
@@ -3113,9 +3186,25 @@ XLFD defaults to the selected frame's font, or the default face's font."
 ;;   :config
 ;;   (pr-update-menus t))
 
-
-
 ;;;----------------------------------------------------------------------------
+
+(use-package deadgrep
+  :ensure t
+  :bind (("s-<f5>" . deadgrep)         ; Super-F5 to launch deadgrep
+         ("C-c s" . deadgrep))         ; Alternative binding
+  ;; :bind (:map deadgrep-mode-map
+  ;;           ("C-c C-p" . deadgrep-edit-mode)
+  ;;           ("M-n"     . deadgrep-forward)
+  ;;           ("M-p"     . deadgrep-backward))
+  :custom
+  (deadgrep-extra-arguments
+   ;; '("--no-config" "--no-ignore" "--follow" "--hidden" "--sort=path")
+   '("--no-config" "--sort=path") ; C-u M-x deadgrep when you want to override interactively
+   ))
+
+(use-package wgrep-deadgrep
+  :ensure t
+  :after deadgrep)
 
 (use-package json-mode
   :ensure
@@ -3193,7 +3282,16 @@ XLFD defaults to the selected frame's font, or the default face's font."
   :defer
   )
 
-(use-package nerd-icons-dired
+(use-package nerd-icons-grep
+  :ensure
+  :init
+  (nerd-icons-grep-mode)
+  :custom
+  ;; This setting is a pre-requirement, so an icon can be displayed near each heading
+  (grep-use-headings t)
+  )
+
+  (use-package nerd-icons-dired
   ;; Use nerd-icons for Dired. Needs nerd-icons.
   :ensure
   :hook
@@ -3235,16 +3333,61 @@ XLFD defaults to the selected frame's font, or the default face's font."
   :after dired)
 
 
-;; dired
-;; C-x C-q		dired-toggle-read-only
-;; C-c C-c		wdired-finish-edit
-;; 0 w                  dired-copy-filename-as-kill
+;; dired-mode
+;; C-x d	dired (prompts for a directory path and opens it in a new buffer)
+;; C-x C-q	dired-toggle-read-only
+;; C-c C-c	wdired-finish-edit
+;; 0 w		dired-copy-filename-as-kill
 
 
 (use-package string-inflection
   ;; underscore -> UPCASE -> CamelCase conversion of names
   :ensure
   :bind (("C-c i" . string-inflection-all-cycle)))
+
+
+;; (defun my/capitalize-sentence-at-point ()
+;;   "Capitalize the first word of the current sentence and lowercase the rest."
+;;   (interactive)
+;;   (save-excursion
+;;     (let ((next-sentence-start (progn (forward-sentence) (point))))
+;;       (backward-sentence)
+;;       (capitalize-word 1)
+;;       (while (< (point) next-sentence-start)
+;;         (downcase-word 1)))))
+
+(defun my/capitalize-sentence-at-point ()
+  "Capitalize the first word of the current sentence and lowercase the rest.
+If the point is inside a parenthesis or brace group (like a LaTeX macro),
+the operation is bounded to the inside of that group."
+  (interactive)
+  (save-excursion
+    (save-restriction
+      ;; 1. Check our structural context using Emacs' syntax parser
+      (let ((ppss (syntax-ppss)))
+        ;; (nth 1 ppss) returns the position of the innermost opening parenthesis/brace
+        (when (nth 1 ppss) 
+          (let* ((open-pos (nth 1 ppss))
+                 (start (1+ open-pos))
+                 ;; Find the matching closing brace/paren
+                 (end (1- (scan-lists open-pos 1 0))))
+            ;; Temporarily hide everything outside these boundaries
+            (narrow-to-region start end))))
+
+      ;; 2. Now perform the sentence manipulation safely
+      ;; We establish our boundaries (which respect the narrowing we just did)
+      (let ((next-sentence-start (progn (forward-sentence) (point))))
+        (backward-sentence)
+        
+        ;; 3. Transform the text using atomic region operations
+        (let ((first-word-start (point)))
+          (forward-word 1) ; Move past the first word
+          ;; Capitalize just the first word
+          (capitalize-region first-word-start (point))
+          ;; Downcase everything else up to the end of the sentence
+          (downcase-region (point) next-sentence-start))))))
+
+(global-set-key (kbd "C-c t") 'my/capitalize-sentence-at-point)
 
 
 ;;HERE
@@ -3263,82 +3406,53 @@ XLFD defaults to the selected frame's font, or the default face's font."
   :bind (("C-c F h" . counsel-ffdata-firefox-history)
          ("C-c F b" . counsel-ffdata-firefox-bookmarks)))
 
-;; ;; Ligature in fonts
-;; ;; Using composition char table
-;; ;; https://github.com/tonsky/FiraCode/issues/42#issuecomment-450403454
-;; ;; https://github.com/tonsky/FiraCode/wiki/Emacs-instructions
-
-;; (let ((alist '((33 . ".\\(?:\\(?:==\\|!!\\)\\|[!=]\\)")
-;;                (35 . ".\\(?:###\\|##\\|_(\\|[#(?[_{]\\)")
-;;                (36 . ".\\(?:>\\)")
-;;                (37 . ".\\(?:\\(?:%%\\)\\|%\\)")
-;;                (38 . ".\\(?:\\(?:&&\\)\\|&\\)")
-;;                (42 . ".\\(?:\\(?:\\*\\*/\\)\\|\\(?:\\*[*/]\\)\\|[*/>]\\)")
-;;                (43 . ".\\(?:\\(?:\\+\\+\\)\\|[+>]\\)")
-;;                (45 . ".\\(?:\\(?:-[>-]\\|<<\\|>>\\)\\|[<>}~-]\\)")
-;;                (46 . ".\\(?:\\(?:\\.[.<]\\)\\|[.=-]\\)")
-;;                (47 . ".\\(?:\\(?:\\*\\*\\|//\\|==\\)\\|[*/=>]\\)")
-;;                (48 . ".\\(?:x[a-zA-Z]\\)")
-;;                (58 . ".\\(?:::\\|[:=]\\)")
-;;                (59 . ".\\(?:;;\\|;\\)")
-;;                (60 . ".\\(?:\\(?:!--\\)\\|\\(?:~~\\|->\\|\\$>\\|\\*>\\|\\+>\\|--\\|<[<=-]\\|=[<=>]\\||>\\)\\|[*$+~/<=>|-]\\)")
-;;                (61 . ".\\(?:\\(?:/=\\|:=\\|<<\\|=[=>]\\|>>\\)\\|[<=>~]\\)")
-;;                (62 . ".\\(?:\\(?:=>\\|>[=>-]\\)\\|[=>-]\\)")
-;;                (63 . ".\\(?:\\(\\?\\?\\)\\|[:=?]\\)")
-;;                (91 . ".\\(?:]\\)")
-;;                (92 . ".\\(?:\\(?:\\\\\\\\\\)\\|\\\\\\)")
-;;                (94 . ".\\(?:=\\)")
-;;                (119 . ".\\(?:ww\\)")
-;;                (123 . ".\\(?:-\\)")
-;;                (124 . ".\\(?:\\(?:|[=|]\\)\\|[=>|]\\)")
-;;                (126 . ".\\(?:~>\\|~~\\|[>=@~-]\\)")
-;;                )
-;;              ))
-;;   (dolist (char-regexp alist)
-;;     (set-char-table-range composition-function-table (car char-regexp)
-;;                           `([,(cdr char-regexp) 0 font-shape-gstring]))))
-
 (use-package fontaine
+  :if (display-graphic-p)
   :ensure
   :demand
-  :init
-  (setq fontaine-presets
-        '((small
-           :default-weight regular
-           :bold-weight semibold
-           :default-height 100)
-          (regular
-           :default-weight regular
-           :bold-weight bold
-           :default-height 120)
-          (medium
-           :default-weight medium
-           :bold-weight bold
-           :default-height 140)
-          (large
-           :default-weight medium
-           :bold-weight bold
-           :default-height 160)
-          (presentation
-           :default-weight semibold
-           :bold-weight extrabold
-           :default-height 200)
-          (jumbo
-           :default-weight semibold
-           :bold-weight extrabold
-           :default-height 250)
-          (t
-           :default-family "Iosevka Comfy"
-           ;; :default-family "Iosevka Fixed"
-           ;; :default-family "Fantasque Sans Mono"
-           ;; :default-family "Sudo"
-           ;; :default-family "Hack"
-           ;; :default-weight regular
-           :variable-pitch-family "Iosevka Comfy Motion Duo"
-           ;; :variable-pitch-family "Sans Serif"
-           ;; :variable-pitch-family "Sudo UI"
-           )
-          ))
+  :custom
+  (fontaine-presets
+   '((small
+      :default-weight regular
+      :bold-weight semibold
+      :default-height 100)
+     (regular
+      :default-weight regular
+      :bold-weight bold
+      :default-height 120)
+     (medium
+      :default-weight medium
+      :bold-weight bold
+      :default-height 140)
+     (large
+      :default-weight medium
+      :bold-weight bold
+      :default-height 160)
+     (presentation
+      :default-weight semibold
+      :bold-weight extrabold
+      :default-height 200)
+     (jumbo
+      :default-weight semibold
+      :bold-weight extrabold
+      :default-height 250)
+     (colossal
+      :default-weight semibold
+      :bold-weight extrabold
+      :default-height 320)
+     (t
+      ;; :default-family "JetBrains Mono"
+      ;; :default-family "Iosevka Comfy"
+      ;; :default-family "Iosevka Fixed"
+      :default-family "Fantasque Sans Mono"
+      ;; :default-family "Sudo"
+      ;; :default-family "Hack"
+      ;; :default-weight regular
+      :variable-pitch-family "Iosevka Comfy Motion Duo"
+      ;; :variable-pitch-family "Sans Serif"
+      ;; :variable-pitch-family "Sudo UI"
+      )
+     ))
   :config
   ;; Set last preset or fall back to desired style from presets
   (fontaine-set-preset (or (fontaine-restore-latest-preset) 'regular))
@@ -3346,6 +3460,11 @@ XLFD defaults to the selected frame's font, or the default face's font."
   (fontaine-mode 1)
   :bind
   (("C-c f" . fontaine-set-preset)))
+
+(use-package show-font
+  ;; Show font features in an Emacs buffer
+  :ensure
+)
 
 (use-package file-info
   ;; Quick view and copy all necessary information about current opened file
@@ -3366,12 +3485,7 @@ XLFD defaults to the selected frame's font, or the default face's font."
   (dolist (word '("\\bda\\b" "\\bdas\\b" "\\bde\\b" "\\bdo\\b" "\\bdos\\b"))
     (add-to-list 'titlecase-skip-words-regexps word)))
 
-;;;----------------------------------------------------------------------------
-
-(define-minor-mode my/global-mode
-  "A mode that activates custom's bindings."
-  t nil my/mode-map
-  :global t)
+(use-package noman :ensure t) ;; browsing CLI command docs without man pages
 
 ;;;----------------------------------------------------------------------------
 
@@ -3379,6 +3493,119 @@ XLFD defaults to the selected frame's font, or the default face's font."
   :disabled ;;;;;; TODO is giving error about vala-multiline-strings
   :ensure
   :defer)
+
+;;;----------------------------------------------------------------------------
+
+(use-package csv-mode
+  ;; Major mode for editing CSV files
+  ;; Once active, you can use these shortcuts to manage your data:
+  ;;   C-c C-a: Manually align the current buffer
+  ;;   C-c C-u: Unalign the buffer (returns it to raw text)
+  ;;   C-c C-s: Sort the CSV by a specific column
+  ;;   C-c C-t: Transpose the table (swap rows and columns)
+  :ensure
+  :defer
+  :hook
+  (csv-mode-hook . csv-align-mode) ; Automatically align columns when opening a CSV file
+  ;; (csv-mode-hook . csv-guess-set-sepaqrator)
+  ;; :custom
+  ;; (csv-align-max-width 80) ; Set a max width for columns to prevent extremely wide rows
+  )
+
+(use-package rainbow-csv
+  ;; 🌈 Highlight CSV and TSV spreadsheet files in different rainbow colors
+  :ensure t
+  :vc (:url "https://github.com/emacs-vs/rainbow-csv"
+       :rev :newest
+       :branch "main")
+  :hook
+  ((csv-mode tsv-mode) . rainbow-csv-mode))
+
+;;----------------------------------------------------------------------------
+
+;;; --- Multi-Mode Editing for ExamForge YAML Files ---
+;;; Configures `mmm-mode` to automatically activate multiple major modes
+;;; within `yaml-mode` buffers. This allows for proper syntax highlighting
+;;; and editing of embedded Haskell (in 'computations') and LaTeX (in
+;;; 'question' and 'answers') code blocks.
+
+(use-package mmm-mode
+  :ensure
+  :config
+  ;; Define our custom regions ("classes")
+  (mmm-add-classes
+   '((haskell-in-yaml
+      :front "^ *computations: *[|>].*$"
+      :back  "^[^ ]"
+      :mode haskell-mode)
+     (latex-in-yaml
+      :front "^ *\\(?:question\\|answers\\):.*$"
+      :back  "^[^ ]"
+      :mode latex-mode)))
+
+  ;; Tell mmm-mode to apply these classes to yaml-mode buffers
+  (mmm-add-mode-ext-class 'yaml-mode nil 'haskell-in-yaml)
+  (mmm-add-mode-ext-class 'yaml-mode nil 'latex-in-yaml)
+
+  :hook
+  ;; Automatically activate mmm-mode when we open a YAML file
+  (yaml-mode . mmm-mode))
+
+
+;;----------------------------------------------------------------------------
+;; Context-aware clipboard routing: bypasses PGTK with a strict UTF-8
+;; wl-copy pipe to prevent Chromium mojibake exclusively on wlroots.
+;; ----------------------------------------------------------------------------
+(use-package emacs
+  :config
+  
+  ;; --- PREDICATE FUNCTION ---
+  (defun emacs-architect/is-wlroots-compositor-p ()
+    "Determine if the current session is running a wlroots-based Wayland compositor.
+It checks XDG_CURRENT_DESKTOP and compositor-specific socket variables."
+    (let ((desktop (downcase (or (getenv "XDG_CURRENT_DESKTOP") ""))))
+      ;; Match explicit "wlroots" declarations (like "labwc:wlroots") 
+      ;; or known wlroots compositors.
+      (or (string-match-p "wlroots\\|labwc\\|sway\\|hyprland\\|wayfire\\|river" desktop)
+          ;; Sway socket as a secondary fallback check
+          (getenv "SWAYSOCK"))))
+
+  ;; --- CONDITIONAL CLIPBOARD ROUTING ---
+  (if (and (getenv "WAYLAND_DISPLAY") 
+           (emacs-architect/is-wlroots-compositor-p)
+           (executable-find "wl-copy"))
+      
+      (progn
+        ;; == WLROOTS ENVIRONMENT DETECTED ==
+        (message "Emacs Architect: wlroots detected. Engaging strict wl-copy pipe.")
+        
+        ;; Disable the internal PGTK clipboard to prevent it from offering 
+        ;; a mixed menu of MIME types, which confuses Chromium on wlroots.
+        (setq select-enable-clipboard nil
+              select-enable-primary nil)
+
+        ;; 1. The Strict Target Cut Function
+        (setq interprogram-cut-function
+              (lambda (text)
+                (with-temp-buffer
+                  (insert text)
+                  (let ((coding-system-for-write 'utf-8))
+                    ;; --type forces wl-copy to advertise ONLY utf-8. 
+                    ;; This starves Chromium of legacy atoms and forces proper decoding.
+                    (call-process-region (point-min) (point-max) "wl-copy" nil nil nil 
+                                         "--type" "text/plain;charset=utf-8")))))
+
+        ;; 2. The Robust Paste Function
+        (setq interprogram-paste-function
+              (lambda ()
+                (let ((coding-system-for-read 'utf-8))
+                  (let ((text (shell-command-to-string "wl-paste --no-newline")))
+                    (unless (string-empty-p text) text))))))
+    
+    ;; == STANDARD ENVIRONMENT DETECTED (GNOME, X11, etc.) ==
+    ;; We leave the internal C-level clipboard enabled, as these 
+    ;; environments handle PGTK's multi-MIME offers correctly.
+    (message "Emacs Architect: Standard compositor detected. Using native clipboard.")))
 
 ;;----------------------------------------------------------------------------
 ;; Starts server for (among others) emacsclient
@@ -3400,25 +3627,39 @@ XLFD defaults to the selected frame's font, or the default face's font."
 (when (file-exists-p custom-file)
   (load custom-file))
 
-;;----------------------------------------------------------------------------
-;; Reports init completion time
-;;----------------------------------------------------------------------------
+;;; ==========================================================
+;;; Startup timing
+;;; ==========================================================
 
-(add-hook 'after-init-hook
-          (lambda ()
-            (message "Emacs init completed in %s with %d garbage collections."
-                     (emacs-init-time)
-                     gcs-done)
-            ))
+(defun jrm/report-init-time ()
+  "Report the initialization time recorded by Emacs."
+  (message "Emacs initialization completed in %s (%d GCs so far)."
+           (emacs-init-time)
+           gcs-done))
 
-;; ;; Use a hook so the message doesn't get clobbered by other messages.
-;; (add-hook 'emacs-startup-hook
-;;           (lambda ()
-;;             (message "Emacs ready (emacs-startup-hook) in %s with %d garbage collections."
-;;                      ;; (float-time (time-subtract after-init-time before-init-time))
-;;                      (emacs-init-time)
-;;                      gcs-done)))
+(defun jrm/report-startup-time ()
+  "Report elapsed time from `before-init-time' through initial frame setup."
+  (message "Emacs startup through frame setup: %.3f seconds (%d GCs so far)."
+           (float-time (time-since before-init-time))
+           gcs-done))
 
+(add-hook 'after-init-hook #'jrm/report-init-time)
+(add-hook 'window-setup-hook #'jrm/report-startup-time 90)
+
+;;; ==========================================================
 
 (provide 'init)
-;;; init.el ends here
+
+(custom-set-variables
+ ;; custom-set-variables was added by Custom.
+ ;; If you edit it by hand, you could mess it up, so be careful.
+ ;; Your init file should contain only one such instance.
+ ;; If there is more than one, they won't work right.
+ '(package-vc-selected-packages
+   '((rainbow-csv :url "https://github.com/emacs-vs/rainbow-csv" :branch "main"))))
+(custom-set-faces
+ ;; custom-set-faces was added by Custom.
+ ;; If you edit it by hand, you could mess it up, so be careful.
+ ;; Your init file should contain only one such instance.
+ ;; If there is more than one, they won't work right.
+ )
