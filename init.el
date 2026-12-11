@@ -1222,6 +1222,8 @@ See `sort-words'."
   ;; modern on-the-fly syntax checking
   :ensure
   :custom
+  ;; Eglot supplies OCaml diagnostics through Flymake.
+  (flycheck-global-modes '(not tuareg-mode caml-mode))
   (flycheck-disabled-checkers '(emacs-lisp-checkdoc))
   (flycheck-checker-error-threshold 2000) ; Increase threshold (default: 400)
   :hook
@@ -1755,7 +1757,7 @@ that require user input (e.g., via scanf) to work correctly."
          (objc-mode . eglot-ensure)
          (haskell-mode . eglot-ensure)
          (haskell-literate-mode-hook . eglot-ensure)
-         (tuareg-mode . eglot-ensure)
+         (ocaml-eglot-mode . eglot-ensure)
          (nix-mode . eglot-ensure)
          ;; (sh-mode . eglot-ensure)
          )
@@ -2007,39 +2009,12 @@ that require user input (e.g., via scanf) to work correctly."
   :disabled
   :defer)
 
-(use-package merlin
-  :ensure
-  :disabled
-  :after company
-  :hook ((tuareg-mode caml-mode) . merlin-mode)
-  :config
-  ;; make company aware of merlin
-  (add-to-list 'company-backends 'merlin-company-backend))
-
-;; Some useful key bindings:
-;;   C-c C-x    merlin-next-error
-;;   M-<tab>    completion-at-point
-;;   C-c <tab>  merlin-try-completion
-;;   C-c C-t    merlin-type-enclosing
-;;     C-<up>
-;;     C-<down>
-;;   C-c t      merlin-type-expr
-;;   C-c C-n    merlin-phrase-next
-;;   C-c C-p    merlin-phrase-previous
-;;   C-c C-l    merlin-locate
-;;   C-c C-u    merlin-refresh
-;;   C-c C-r    merlin-restart-process
-
-(use-package flycheck-ocaml
-  ;; OCaml support for Flycheck using Merlin
-  :ensure
-  :disabled
-  :after (flycheck merlin)
-  :config
-  ;; Disable Merlin's own error checking
-  (setq merlin-error-after-save nil)
-  ;; Enable Flycheck checker
-  (flycheck-ocaml-setup))
+(use-package ocaml-eglot
+  ;; Enable OCaml-specific commands before Eglot connects to ocamllsp.
+  :ensure t
+  :hook ((tuareg-mode caml-mode) . ocaml-eglot-mode)
+  :custom
+  (ocaml-eglot-syntax-checker 'flymake))
 
 (use-package dune
   ;; Integration with the dune build system
@@ -2061,35 +2036,6 @@ that require user input (e.g., via scanf) to work correctly."
   ;; :custom (ocamlformat-show-errors nil)
   :bind (:map tuareg-mode-map
               ("M-<iso-lefttab>" . ocamlformat)))
-
-;; ;; Add opam emacs directory to your load-path
-;; (let ((opam-share (ignore-errors (car (process-lines "opam" "config" "var" "share")))))
-;;   (when (and opam-share (file-directory-p opam-share))
-;;     ;; Register Merlin
-;;     (add-to-list 'load-path (expand-file-name "emacs/site-lisp" opam-share))
-;;     (autoload 'merlin-mode "merlin" nil t nil)
-;;     ;; Automatically start it in OCaml buffers
-;;     (add-hook 'tuareg-mode-hook 'merlin-mode t)
-;;     (add-hook 'caml-mode-hook 'merlin-mode t)
-;;     ;; Use opam switch to lookup ocamlmerlin binary
-;;     (setq merlin-command 'opam)))
-
-(defun jrm/enable-merlin-from-opam ()
-  "Find Merlin through opam on first use and enable it in this OCaml buffer."
-  (unless (featurep 'merlin)
-    (when-let* ((opam-share
-                 (ignore-errors
-                   (car (process-lines "opam" "config" "var" "share"))))
-                (site-lisp (expand-file-name "emacs/site-lisp" opam-share))
-                ((file-directory-p site-lisp)))
-      (add-to-list 'load-path site-lisp)
-      (require 'merlin nil 'noerror)))
-  (when (featurep 'merlin)
-    (setq merlin-command 'opam)
-    (merlin-mode 1)))
-
-(add-hook 'tuareg-mode-hook #'jrm/enable-merlin-from-opam 90)
-(add-hook 'caml-mode-hook   #'jrm/enable-merlin-from-opam 90)
 
 ;;;----------------------------------------------------------------------------
 
