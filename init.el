@@ -1223,7 +1223,8 @@ See `sort-words'."
   :ensure
   :custom
   ;; Eglot supplies OCaml diagnostics through Flymake.
-  (flycheck-global-modes '(not tuareg-mode caml-mode))
+  (flycheck-global-modes '(not tuareg-mode caml-mode
+                               neocaml-mode neocaml-interface-mode))
   (flycheck-disabled-checkers '(emacs-lisp-checkdoc))
   (flycheck-checker-error-threshold 2000) ; Increase threshold (default: 400)
   :hook
@@ -1786,6 +1787,10 @@ that require user input (e.g., via scanf) to work correctly."
                           ;; the hooks manually, but that seems fragile to updates in eglot.
                           (eldoc-mode -1)))
   :config
+  ;; Backport the Eglot backend declaration from the Emacs 31 branch.
+  (when (equal emacs-version "31.1")
+    (put 'eglot-flymake-backend 'flymake-always-safe t))
+
   ;; Adiciona uma entrada customizada para os modos C/C++ na frente da lista de servidores.
   ;; O Eglot usará a primeira que encontrar.
   ;; (add-to-list 'eglot-server-programs
@@ -1961,42 +1966,48 @@ that require user input (e.g., via scanf) to work correctly."
 ;;; ---------------------------------------------------------------------
 ;;; OCaml
 
+(defun jrm/ocaml-editing-preferences ()
+  "Show trailing whitespace and empty lines in OCaml buffers."
+  (setq-local show-trailing-whitespace t
+              indicate-empty-lines t))
+
+(defun my/open-dune-file ()
+  "Visit the nearest enclosing dune file."
+  (interactive)
+  (if-let* ((dir (locate-dominating-file default-directory "dune")))
+      (find-file (expand-file-name "dune" dir))
+    (user-error "No enclosing dune file")))
+
+(use-package neocaml
+  :ensure t
+  ;; Give these rules priority over Tuareg's package autoloads.
+  :mode (("\\.ml$" . neocaml-mode)
+         ("\\.mli$" . neocaml-interface-mode))
+  :init
+  ;; Prefer the v0.26 grammars while Nixpkgs ships older OCaml grammars.
+  (let ((dir (locate-user-emacs-file "tree-sitter-neocaml")))
+    (when (file-directory-p dir)
+      (add-to-list 'treesit-extra-load-path dir)))
+  :hook
+  (neocaml-base-mode . jrm/ocaml-editing-preferences)
+  (neocaml-repl-mode . (lambda ()
+                         (local-set-key (kbd "C-<return>") #'comint-send-input)))
+  :bind (:map neocaml-base-mode-map
+              ("M-<iso-lefttab>" . neocaml-format-buffer)
+              ("C-c C-q" . my/open-dune-file)))
+
 (use-package tuareg
   :ensure
   :defer
-  :mode (("\\.ml[ily]?$" . tuareg-mode)
+  :mode (("\\.ml[ly]$" . tuareg-mode)
          ("\\.topml$" . tuareg-mode))
   :hook
-  ((tuareg-mode
-    . (lambda ()
-        ;; highlight trailing whitespace
-        (setq show-trailing-whitespace t)
-
-        ;; visually indicate empty lines after the buffer end
-        (setq indicate-empty-lines t)
-
-        ;; (setq tuareg-use-smie nil)
-        ;; (setq tuareg-match-clause-indent 3)
-
-        ;; ;; shell command used to compile ocaml programs
-        ;; (unless (or (file-exists-p "makefile")
-        ;;             (file-exists-p "Makefile"))
-        ;;   (set (make-local-variable 'compile-command)
-        ;;        (concat "ocamlbuild "
-        ;;                (file-name-base buffer-file-name)
-        ;;                ".native")))
-        ))
+  ((tuareg-mode . jrm/ocaml-editing-preferences)
    (tuareg-interactive-mode
     . (lambda ()
         (local-set-key [(control return)] 'comint-send-input))))
-
-  :config
-  (defun my/open-dune-file ()
-    "Opens the nearest enclosing dune-file."
-    (interactive)
-    (find-file (string-join (list (locate-dominating-file buffer-file-name "dune") "/dune"))))
-  (bind-key (kbd "C-c C-q") #'init-ocaml/open-dune-file tuareg-mode-map)
-  )
+  :bind (:map tuareg-mode-map
+              ("C-c C-q" . my/open-dune-file)))
 
 (use-package utop
   :ensure
@@ -2012,14 +2023,14 @@ that require user input (e.g., via scanf) to work correctly."
 (use-package ocaml-eglot
   ;; Enable OCaml-specific commands before Eglot connects to ocamllsp.
   :ensure t
-  :hook ((tuareg-mode caml-mode) . ocaml-eglot-mode)
+  :hook ((neocaml-base-mode tuareg-mode caml-mode) . ocaml-eglot-mode)
   :custom
   (ocaml-eglot-syntax-checker 'flymake))
 
 (use-package dune
   ;; Integration with the dune build system
   :ensure
-  :defer)
+  :mode ("/dune\\(?:-project\\|-workspace\\)?\\'" . dune-mode))
 
 (use-package dune-flymake
   ;; Flymake support for dune files
